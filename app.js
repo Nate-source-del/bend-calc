@@ -118,7 +118,9 @@
     h += '<p class="small mono" data-testid="die-math">' + esc(dieRes.steps.map(function (s) { return s.text; }).join(" | ")) + "</p>";
     dieRes.warnings.forEach(function (w) { h += '<div class="box warn">' + esc(w) + "</div>"; });
     var sg = dieRes.suggestion;
-    if (sg) {
+    if (sg && sg.noShim) {
+      h += '<div class="box good" data-testid="die-noshrim"><b>' + esc(sg.message) + "</b> " + esc(sg.offText) + "</div>";
+    } else if (sg) {
       h += '<div class="box good" data-testid="die-suggest">Nearest stock to stack: <b>' + fmtG(sg.gauge) + "</b>. Inside R = die + stock = " + sh(dieRes.dieR, 4) + " + " + fmtG(sg.gauge) + " = <b>" + sh(sg.resultingR, 4) + "</b>." +
         (sg.useScrap ? " <b>Use a scrap of the same material.</b> Your " + fmtG(sg.scrapT) + " scrap gives an inside R of " + sh(sg.scrapResultingR, 4) + "." : "") +
         (sg.tooThick ? " That's a lot of shim. You'll need more than one layer." : "") + "</div>";
@@ -126,7 +128,7 @@
     var canUse = !(S.mode === "fit" && S.fitBy === "radius");
     if (canUse) {
       h += '<button class="btn primary" id="useRad" data-testid="use-radius" style="width:100%">Use this radius (' + sh(dieRes.requiredR, 4) + ")</button>";
-      if (sg) h += '<button class="btn" id="useStack" data-testid="use-stack-radius" style="width:100%;margin-top:8px">Use the stacked radius (' + sh(sg.resultingR, 4) + ")</button>";
+      if (sg && !sg.noShim) h += '<button class="btn" id="useStack" data-testid="use-stack-radius" style="width:100%;margin-top:8px">Use the stacked radius (' + sh(sg.resultingR, 4) + ")</button>";
     } else {
       h += '<p class="hint">In "by radius" mode the radius comes from the existing part, so there is nothing to feed in here.</p>';
     }
@@ -137,6 +139,11 @@
   function fmtG(g) { return sh(g, 3).replace(/^0\./, "."); }
 
   // ---- diagrams
+  function shortLbl(o) {
+    var m = { web: "web", leg: "leg", long: "long", short: "short", leg1: "Leg 1", leg2: "Leg 2" };
+    return m[o.kind] + (o.current ? "" : "");
+  }
+  function clampX(x) { return Math.min(318, Math.max(42, x)).toFixed(1); }
   function flatSvg(r) {
     var x0 = 18, x1 = 342, sc = (x1 - x0) / r.total;
     function X(v) { return x0 + v * sc; }
@@ -144,36 +151,74 @@
     segs.push({ t: "flat", len: r.flats[0].flat, name: r.flats[0].label });
     if (r.shape === "single") { segs.push({ t: "ba", len: r.BA }); segs.push({ t: "flat", len: r.flats[1].flat, name: r.flats[1].label }); }
     else { segs.push({ t: "ba", len: r.BA }); segs.push({ t: "flat", len: r.flats[1].flat, name: "Web" }); segs.push({ t: "ba", len: r.BA }); segs.push({ t: "flat", len: r.flats[2].flat, name: r.flats[2].label }); }
-    var s = '<svg viewBox="0 0 360 200" role="img" aria-label="Flat blank with bend lines and sight lines" data-testid="flat-svg">';
+    var s = '<svg viewBox="0 0 360 286" role="img" aria-label="Flat blank with bend lines and both sight lines for each bend" data-testid="flat-svg">';
     s += '<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#f6b04a"/><line x1="0" y1="0" x2="0" y2="6" stroke="#14202b" stroke-width="1.2"/></pattern></defs>';
     var p = 0;
     segs.forEach(function (g) {
       var xa = X(p), w = g.len * sc;
-      s += '<rect x="' + xa.toFixed(1) + '" y="64" width="' + Math.max(w, 0.5).toFixed(1) + '" height="46" fill="' + (g.t === "ba" ? "url(#hatch)" : "#dfe6ee") + '" stroke="#14202b" stroke-width="1.5"/>';
-      if (g.t === "flat" && w >= 70) s += '<text x="' + (xa + w / 2).toFixed(1) + '" y="82" text-anchor="middle" font-size="11" font-weight="700" fill="#14202b">' + esc(g.name) + '</text><text x="' + (xa + w / 2).toFixed(1) + '" y="98" text-anchor="middle" font-size="11" fill="#14202b">flat ' + f3(g.len) + "</text>";
-      else if (g.t === "flat" && w >= 28) s += '<text x="' + (xa + w / 2).toFixed(1) + '" y="91" text-anchor="middle" font-size="10" fill="#14202b">' + f3(g.len) + "</text>";
+      s += '<rect x="' + xa.toFixed(1) + '" y="94" width="' + Math.max(w, 0.5).toFixed(1) + '" height="46" fill="' + (g.t === "ba" ? "url(#hatch)" : "#dfe6ee") + '" stroke="#14202b" stroke-width="1.5"/>';
+      if (g.t === "flat" && w >= 70) s += '<text x="' + (xa + w / 2).toFixed(1) + '" y="112" text-anchor="middle" font-size="11" font-weight="700" fill="#14202b">' + esc(g.name) + '</text><text x="' + (xa + w / 2).toFixed(1) + '" y="128" text-anchor="middle" font-size="11" fill="#14202b">flat ' + f3(g.len) + "</text>";
+      else if (g.t === "flat" && w >= 28) s += '<text x="' + (xa + w / 2).toFixed(1) + '" y="121" text-anchor="middle" font-size="10" fill="#14202b">' + f3(g.len) + "</text>";
       p += g.len;
     });
     // bend lines (red, solid) with labels below, start and end at two heights
+    var redLabs = [];
     r.bends.forEach(function (b) {
-      [[b.start, 128], [b.end, 144]].forEach(function (q) {
-        s += '<line x1="' + X(q[0]).toFixed(1) + '" y1="56" x2="' + X(q[0]).toFixed(1) + '" y2="' + (q[1] - 12) + '" stroke="#c0151f" stroke-width="2"/>';
-        s += '<text x="' + X(q[0]).toFixed(1) + '" y="' + q[1] + '" text-anchor="middle" font-size="11" font-weight="800" fill="#c0151f">' + f3(q[0]) + "</text>";
+      [[b.start, 158], [b.end, 174]].forEach(function (q) {
+        var lx = X(q[0]);
+        b.options.forEach(function (o) { if (!o.current && Math.abs(X(o.sight) - lx) < 24) lx += (X(o.sight) <= lx ? 22 : -22); });
+        redLabs.push(lx);
+        s += '<line x1="' + X(q[0]).toFixed(1) + '" y1="88" x2="' + X(q[0]).toFixed(1) + '" y2="' + (q[1] - 12) + '" stroke="#c0151f" stroke-width="2"/>';
+        s += '<text x="' + lx.toFixed(1) + '" y="' + q[1] + '" text-anchor="middle" font-size="11" font-weight="800" fill="#c0151f">' + f3(q[0]) + "</text>";
       });
     });
-    // sight lines (blue, dashed) with labels on top
-    var lastX = -999, lvl = 0;
+    // Sight-line labels. Your setup (blue dashed) is labelled ABOVE the blank; the other side clamped (purple solid,
+    // triangle marker) is labelled BELOW the bend-line labels. Each label has a thin leader to its line, so no label is crossed.
+    var marks = [];
     r.bends.forEach(function (b) {
-      var x = X(b.sight);
-      if (Math.abs(x - lastX) < 66) lvl = lvl ? 0 : 1; else lvl = 0;
-      lastX = x;
-      var ty = lvl ? 12 : 28;
-      s += '<line x1="' + x.toFixed(1) + '" y1="' + (ty + 4) + '" x2="' + x.toFixed(1) + '" y2="118" stroke="#1a4fd8" stroke-width="2.6" stroke-dasharray="7 4"/>';
-      s += '<text x="' + x.toFixed(1) + '" y="' + ty + '" text-anchor="middle" font-size="11" font-weight="800" fill="#1a4fd8" data-testid="svg-sight-' + b.n + '">sight ' + f3(b.sight) + "</text>";
+      b.options.forEach(function (o) {
+        var kindTxt = { web: "web", leg: "leg", long: "long side", short: "short side", leg1: "Leg 1", leg2: "Leg 2" }[o.kind];
+        marks.push({ x: X(o.sight), cur: o.current, n: b.n, text: (r.bends.length > 1 ? "B" + b.n + " " : "") + kindTxt + " " + f3(o.sight) });
+      });
     });
-    s += '<line x1="' + x0 + '" y1="172" x2="' + x1 + '" y2="172" stroke="#14202b" stroke-width="1.5"/>';
-    s += '<path d="M' + x0 + ' 172 l7 -4 v8 z M' + x1 + ' 172 l-7 -4 v8 z" fill="#14202b"/>';
-    s += '<text x="180" y="192" text-anchor="middle" font-size="13" font-weight="800" fill="#14202b">cut blank ' + f3(r.total) + '"</text>';
+    function placeRows(list, nrows) {
+      list.sort(function (p, q) { return p.x - q.x; });
+      var rows = []; for (var i = 0; i < nrows; i++) rows.push([]);
+      list.forEach(function (m) {
+        m.w = m.text.length * 6.6 + 8;
+        var row = -1;
+        for (var k = 0; k < nrows && row < 0; k++) {
+          var ok = rows[k].every(function (o) { return Math.abs(o.x - m.x) >= (o.w + m.w) / 2; });
+          if (ok) row = k;
+        }
+        if (row < 0) row = nrows - 1;
+        rows[row].push(m);
+        m.row = row;
+      });
+    }
+    var curMarks = marks.filter(function (m) { return m.cur; });
+    var altMarks = marks.filter(function (m) { return !m.cur; });
+    placeRows(curMarks, 2);
+    placeRows(altMarks, 2);
+    var topY = [16, 36];          // label baselines above the blank
+    var botY = [204, 222];        // label baselines below the bend-line labels
+    function labX(m) { return Math.min(360 - m.w / 2 - 2, Math.max(m.w / 2 + 2, m.x)); }
+    curMarks.forEach(function (m) {
+      var ty = topY[m.row], x = m.x.toFixed(1), lx = labX(m);
+      s += '<line x1="' + x + '" y1="' + (ty + 4) + '" x2="' + x + '" y2="140" stroke="#1a4fd8" stroke-width="2.6" stroke-dasharray="7 4" data-testid="svg-sight-' + m.n + '"/>';
+      if (Math.abs(lx - m.x) > 1) s += '<line x1="' + lx.toFixed(1) + '" y1="' + (ty + 4) + '" x2="' + x + '" y2="' + (ty + 4) + '" stroke="#1a4fd8" stroke-width="1.2"/>';
+      s += '<text x="' + lx.toFixed(1) + '" y="' + ty + '" text-anchor="middle" font-size="12" font-weight="800" fill="#1a4fd8">' + esc(m.text) + "</text>";
+    });
+    altMarks.forEach(function (m) {
+      var ty = botY[m.row], x = m.x.toFixed(1), lx = labX(m);
+      s += '<line x1="' + x + '" y1="94" x2="' + x + '" y2="' + (ty - 12) + '" stroke="#7b2cbf" stroke-width="2.2" data-testid="svg-alt-' + m.n + '"/>';
+      s += '<path d="M' + (m.x - 5).toFixed(1) + " 84 L" + (m.x + 5).toFixed(1) + " 84 L" + x + ' 94 z" fill="#7b2cbf"/>';
+      if (Math.abs(lx - m.x) > 1) s += '<line x1="' + x + '" y1="' + (ty - 12) + '" x2="' + lx.toFixed(1) + '" y2="' + (ty - 12) + '" stroke="#7b2cbf" stroke-width="1.2"/>';
+      s += '<text x="' + lx.toFixed(1) + '" y="' + ty + '" text-anchor="middle" font-size="12" font-weight="800" fill="#7b2cbf">' + esc(m.text) + "</text>";
+    });
+    s += '<line x1="' + x0 + '" y1="246" x2="' + x1 + '" y2="246" stroke="#14202b" stroke-width="1.5"/>';
+    s += '<path d="M' + x0 + ' 246 l7 -4 v8 z M' + x1 + ' 246 l-7 -4 v8 z" fill="#14202b"/>';
+    s += '<text x="180" y="270" text-anchor="middle" font-size="13" font-weight="800" fill="#14202b">cut blank ' + f3(r.total) + '"</text>';
     return s + "</svg>";
   }
 
@@ -227,6 +272,9 @@
     r.bends.forEach(function (b) {
       h2 += '<div class="bend" data-testid="bend-' + b.n + '"><b>Bend ' + b.n + '</b><div>Bend line <span class="bendline mono"><span data-testid="b' + b.n + '-start">' + f3(b.start) + '</span> to <span data-testid="b' + b.n + '-end">' + f3(b.end) + "</span></span></div>" +
         '<div>Sight line <span class="sightline mono" data-testid="b' + b.n + '-sight">' + f3(b.sight) + "</span> <span class=\"small\">Line this up straight under the brake nose edge.</span></div>" +
+        '<div class="opts" data-testid="opts-' + b.n + '">' + b.options.map(function (o, k) {
+          return '<div class="opt' + (o.current ? " cur" : "") + '" data-testid="opt-' + b.n + '-' + k + '"><span class="mk ' + (o.current ? "mk-cur" : "mk-alt") + '"></span><span class="optlbl">' + esc(o.label) + (o.current ? ' <b class="tag">your setup</b>' : "") + '</span><span class="optval mono">' + f3(o.sight) + "</span></div>";
+        }).join("") + "</div>" +
         '<p class="small" style="margin:4px 0">Clamp ' + esc(b.clampedName) + (b.flipped ? " (you flipped it)" : " (the larger piece)") + "; " + esc(b.freeName) + " sticks out. The " + f3(b.underNose) + " bend line is on the clamped side; line the sight line (one R into the bend) up under the nose edge.</p>" +
         (b.sightOutside ? '<div class="box warn" data-testid="sight-outside-' + b.n + '">&#9888; ' + esc(b.sightNote) + "</div>" : "") +
         '<button class="btn small" data-flip="' + b.n + '" data-testid="flip-' + b.n + '">Flip clamped side</button></div>';
@@ -234,8 +282,11 @@
     r.warnings.forEach(function (w) { h2 += '<div class="box warn" data-testid="warning">&#9888; ' + esc(w) + "</div>"; });
     r.notes.forEach(function (n) { h2 += '<div class="box info">' + esc(n) + "</div>"; });
     h2 += '<div class="box warn"><b>Check this on a scrap test bend before cutting real parts.</b></div>';
+    h2 += '<div class="seq" data-testid="sequence"><h3>Bend sequence</h3><ol class="seqlist">' + r.sequence.map(function (st) {
+      return "<li><b>" + esc(st.title) + "</b><span>" + esc(st.text) + "</span></li>";
+    }).join("") + '</ol><div class="trouble" data-testid="troubleshoot"><b>If a leg comes out wrong</b><ul>' + r.troubleshoot.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div></div>";
     h2 += "<h3>Flat blank</h3>" + flatSvg(r);
-    h2 += '<p class="small"><span class="bendline">Red lines</span> = bend lines. <span class="sightline">Blue dashed lines</span> = sight lines. Hatched = metal that curves in the bend.</p>';
+    h2 += '<p class="small"><span class="bendline">Red lines</span> = bend lines. <span class="sightline">Blue dashed lines</span> = sight line for your setup. <span class="altline">Purple solid lines</span> = sight line if you clamp the other side. Hatched = metal that curves in the bend.</p>';
     h2 += "<h3>Formed part</h3>" + formedSvg(r) + '<p class="small">Not to scale.</p>';
     h2 += '<details open data-testid="math"><summary>Show the math</summary><ol class="math">' + r.steps.map(function (st) { return "<li><b>" + esc(st.label) + "</b>" + esc(st.text) + "</li>"; }).join("") + "</ol></details>";
     el.innerHTML = h2;

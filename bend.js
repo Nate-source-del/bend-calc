@@ -74,6 +74,7 @@
   function f3(v) { return fmt(v, 3); }
   function f4(v) { return fmt(v, 4); }
   function t4(v) { return f4(v).replace(/0$/, ""); } // 4 decimals, one trailing zero trimmed: 0.0005 stays 0.0005, 0.1250 -> 0.125
+  function fShort(v) { return (v > 0 && v < 0.001) ? fmt(v, 4) : f3(v); } // tiny flats keep 4 decimals so they never read 0.000
 
   // Accepts ".125", "0.125", "1/8", "1 1/2", 1/8 typed with a trailing inch mark.
   function toNum(v) {
@@ -298,6 +299,53 @@
         f3(bd.underNose) + (bd.clamped === "left" ? " + " : " - ") + f3(R) + " = " + f3(bd.sight) + (bd.sightOutside ? " (outside the bend area, see the note)" : "") });
     });
 
+    // ---- both sight lines for each bend, the bend sequence and the troubleshooting note
+    // Each bend can be clamped from either side. Left side clamped: sight = start + R. Right side clamped: sight = end - R.
+    // Channel: the side toward the web is "web clamped", the side toward the flange is "leg clamped".
+    // Single bend: the side with more flat is the "long side", the other is the "short side". Equal flats: "Leg 1 side" / "Leg 2 side".
+    var chan = shape === "channel";
+    function sideKind(bIdx, side) {
+      if (chan) {
+        var webSide = bIdx === 0 ? "right" : "left";
+        return side === webSide ? "web" : "leg";
+      }
+      var lf = flats[0].flat, rf = flats[1].flat;
+      if (Math.abs(lf - rf) < EPS) return side === "left" ? "leg1" : "leg2";
+      return (side === "left") === (lf > rf) ? "long" : "short";
+    }
+    var KIND_LABEL = { web: "Web clamped", leg: "Leg clamped", long: "Long side clamped", short: "Short side clamped", leg1: "Leg 1 side clamped", leg2: "Leg 2 side clamped" };
+    bends.forEach(function (bd, bIdx) {
+      bd.options = ["left", "right"].map(function (side) {
+        var kind = sideKind(bIdx, side);
+        var name = kind === "web" ? "the web" : kind === "leg" ? (bIdx === 0 ? "Flange 1" : "Flange 2") : kind === "long" ? "the long side" : kind === "short" ? "the short side" : kind === "leg1" ? "Leg 1" : "Leg 2";
+        var sight = side === "left" ? bd.start + R : bd.end - R;
+        return { side: side, kind: kind, label: KIND_LABEL[kind] + (bd.autoClamped !== side ? " (flipped)" : ""), name: name, sight: sight, underNose: side === "left" ? bd.start : bd.end,
+          current: bd.clamped === side, flipped: bd.autoClamped !== side, sightOutside: sight < bd.start - EPS || sight > bd.end + EPS };
+      });
+      bd.currentOption = bd.options.filter(function (o) { return o.current; })[0];
+      bd.otherOption = bd.options.filter(function (o) { return !o.current; })[0];
+    });
+    var symmetric = chan && Math.abs(flats[0].flat - flats[2].flat) < 1e-6;
+    var allWeb = bends.every(function (bd) { return bd.currentOption.kind === "web"; });
+    var seqSteps = [];
+    seqSteps.push({ title: "Mark the flat blank first", text: "Before you bend anything, mark every bend line and both sight lines for each bend on the flat blank. Measure from the " + (chan ? "Flange 1" : "Leg 1") + " edge." +
+      (chan ? " Lines marked on the flat stay good after bend 1, because the web doesn't move." : "") });
+    bends.forEach(function (bd) {
+      var cur = bd.currentOption, other = bd.otherOption;
+      var t = "Clamp " + cur.name + " (" + cur.label.toLowerCase().replace(" (flipped)", "") + (bd.flipped ? ", you flipped it" : "") + "). Line up sight line " + f3(bd.sight) + " under the nose edge.";
+      t += " If you clamp " + other.name + " instead (" + other.label.toLowerCase().replace(" (flipped)", "") + "), use sight line " + f3(other.sight) + ".";
+      if (cur.sightOutside) t += " Note: sight line " + f3(bd.sight) + " is outside the bend area (see the warning).";
+      seqSteps.push({ title: "Bend " + bd.n + (chan ? (bd.n === 1 ? " (Flange 1)" : " (Flange 2)") : ""), text: t, bend: bd.n });
+    });
+    if (chan && symmetric) seqSteps.push({ title: "Order", text: "This U is symmetric, so either leg can go first." + (allWeb ? " Keep the web under the clamp both times, with the formed leg standing up behind the nose." : "") });
+    var rTxt = Math.abs(R - 0.125) < 1e-9 ? "1/8 (0.125)" : t4(R);
+    var angTxt = Math.abs(A - 90) < 1e-9 ? "90\u00b0" : f3(A) + "\u00b0";
+    var trouble = [];
+    trouble.push("If both legs are off by the same amount: check that the brake nose radius really is " + rTxt + ", the R entered here. Check that the legs were measured " + (conv === "inside" ? "inside (your setting)" : "outside") + ". Allow for springback: bend slightly past " + angTxt + ".");
+    trouble.push(chan
+      ? "If only the second leg is off: the part was clamped on the opposite side from the sight line you used. Check which sight line goes with the side you clamped."
+      : "If the bend is off: check whether the part was clamped on the opposite side from the sight line you used. The two sight lines for this bend are " + f3(bends[0].options[0].sight) + " and " + f3(bends[0].options[1].sight) + ".");
+
     // sanity (90 deg only): the flat blank must be shorter than the sum of the mold-line (outside) dimensions.
     // Inside heights are converted first: +T on each outside face, so the check stays valid for tight radii.
     if (A === 90) {
@@ -310,7 +358,7 @@
     // ---- warnings
     flats.forEach(function (f) {
       if (f.flat < SHORT_FLAT - EPS) {
-        warnings.push(f.key === "web" ? SHORT_MSG.replace("Short flange", "Short web") + " (" + f3(f.flat) + ")" : SHORT_MSG + " (" + f.label + " flat is " + f3(f.flat) + ")");
+        warnings.push(f.key === "web" ? SHORT_MSG.replace("Short flange", "Short web") + " (" + fShort(f.flat) + ")" : SHORT_MSG + " (" + f.label + " flat is " + fShort(f.flat) + ")");
       }
     });
     var hint = minRadiusHint(alloy, T);
@@ -326,7 +374,7 @@
     var out = { ok: true, mode: mode, fitBy: fitBy, shape: shape, convention: conv, alloy: alloy, method: method,
       T: T, R: R, A: A, tanHalf: th, SB: SB, SBin: SBin, BA: BA, K: K,
       equivK: T > 0 ? ((0.01743 * R + 0.0078 * T) * (180 / Math.PI) - R) / T : null,
-      flats: flats, total: total, bends: bends, webWidth: webWidth, existingR: existingR,
+      flats: flats, total: total, bends: bends, webWidth: webWidth, existingR: existingR, sequence: seqSteps, troubleshoot: trouble, symmetric: symmetric,
       minHint: hint, minHintText: minRadiusText(hint),
       warnings: warnings, notes: notes, steps: steps, errors: [] };
     // never let a NaN/Infinity reach the screen
@@ -371,6 +419,14 @@
     if (shim < -EPS) {
       warnings.push("Die radius is already bigger than needed. You can't shim down, so use a smaller nose.");
     } else if (shim > EPS) {
+      // No shim is a choice too: pick whichever is closer to the needed shim, no shim (0) or the smallest stock (.025).
+      // Under .0125, no shim is closer. At exactly .0125 it is a tie, and the tie goes to the .025 stock.
+      if (shim < 0.0125 - 1e-9) {
+        suggestion = { noShim: true, gauge: 0, resultingR: dieR, offBy: shim, useScrap: false, scrapT: null, scrapResultingR: null, tooThick: false,
+          message: "No shim needed: the die is within .0125 of the target. Or use tape or foil.",
+          offText: "No shim leaves you " + t4(shim) + " under the target radius." };
+        steps.push({ label: "No shim", text: "needed shim " + t4(shim) + " is under .0125, closer to no shim than to .025 stock. " + suggestion.offText });
+      } else {
       var best = GAUGES[0];
       GAUGES.forEach(function (g) { if (Math.abs(g - shim) < Math.abs(best - shim) - 1e-12) best = g; });
       var resulting = dieR + best;
@@ -378,6 +434,7 @@
       var scrap = tNum > 0 && Math.abs(tNum - shim) <= 0.005;
       suggestion = { gauge: best, resultingR: resulting, useScrap: scrap, scrapT: scrap ? tNum : null, scrapResultingR: scrap ? dieR + tNum : null, tooThick: shim > 0.071 * 1.5 };
       steps.push({ label: "Stack stock", text: "nearest quick-pick gauge to " + t4(shim) + " is " + fmt(best, 3) + "; inside R = die + gauge = " + t4(dieR) + " + " + fmt(best, 3) + " = " + t4(resulting) });
+      }
     }
     return { ok: true, type: type, target: target, dieR: dieR, T: T, requiredR: required, shim: shim, suggestion: suggestion, warnings: warnings, steps: steps, errors: [] };
   }

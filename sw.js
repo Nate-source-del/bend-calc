@@ -1,7 +1,7 @@
 // Bend Calculator service worker. Precaches the whole app so it runs with no signal.
 // The cache name carries a hash of the files (build-pwa.mjs fills it in): change a file, ship, and the phone picks up the new copy.
 "use strict";
-var VERSION = "2ae858219d";
+var VERSION = "324df6b7d4";
 var CACHE_PREFIX = "bend-calc-";
 var CACHE = CACHE_PREFIX + VERSION;
 var FILES = [

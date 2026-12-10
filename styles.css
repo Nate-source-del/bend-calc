@@ -41,3 +41,23 @@ ol.math b{display:block}
 details>summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:pointer}
 .small{font-size:14.5px;color:var(--muted)}
 .mono{font-variant-numeric:tabular-nums}
+.opts{display:grid;gap:6px;margin:8px 0 2px}
+.opt{display:grid;grid-template-columns:18px 1fr auto;align-items:center;gap:8px;border:2px solid var(--line);border-radius:10px;padding:6px 10px;background:#fff}
+.opt.cur{border-color:#1a4fd8;background:#eef3ff}
+.opt .optlbl{font-weight:650}
+.opt .optval{font-weight:800;font-size:22px}
+.opt.cur .optval{color:#1a4fd8}
+.opt:not(.cur) .optval{color:#7b2cbf}
+.tag{display:inline-block;font-size:12.5px;background:#1a4fd8;color:#fff;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:middle}
+.mk{display:inline-block;width:18px;height:0;border-top:3px solid}
+.mk-cur{border-top:3px dashed #1a4fd8}
+.mk-alt{border-top:3px solid #7b2cbf}
+.altline{color:#7b2cbf;font-weight:800}
+.seq{border:2px solid #6d9bd0;background:#f4f8fd;border-radius:12px;padding:4px 12px 12px;margin:14px 0 4px}
+.seq h3{margin-top:8px}
+ol.seqlist{padding-left:24px;margin:4px 0}
+ol.seqlist li{margin:8px 0}
+ol.seqlist li b{display:block}
+.trouble{border-top:1px solid #6d9bd0;margin-top:8px;padding-top:8px}
+.trouble ul{margin:4px 0 0;padding-left:20px}
+.trouble li{margin:6px 0}
