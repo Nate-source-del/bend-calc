@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bend Calculator</title>
+<meta name="description" content="Sheet-metal bend calculator: flat cut length, bend lines and sight lines. Works offline.">
+<meta name="theme-color" content="#14202b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Bend Calc">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+<h1>Bend Calculator</h1>
+<p class="sub">Sheet metal. Inches. Works offline. Starting numbers are examples. Put in your own.</p>
+<p class="small" id="swStatus" data-testid="sw-status" aria-live="polite" style="margin:-6px 0 10px"></p>
+
+<section class="card" aria-label="Mode">
+  <div class="seg" data-key="mode" role="group" aria-label="Mode">
+    <button data-val="standalone">Standalone bend</button>
+    <button data-val="fit">Fit inside existing part</button>
+  </div>
+
+  <div id="fitPanel" class="hidden">
+    <label class="lbl">How do you want to fit it?</label>
+    <div class="seg" data-key="fitBy" role="group" aria-label="Fit by">
+      <button data-val="radius">By radius</button>
+      <button data-val="width">By inside width</button>
+    </div>
+    <div id="fitRadiusFields">
+      <label for="outerR">Existing part's inside radius</label>
+      <input type="text" inputmode="decimal" id="outerR" data-key="outerR" autocomplete="off">
+      <label for="outerT">Existing part's thickness <span class="small">(optional)</span></label>
+      <input type="text" inputmode="decimal" id="outerT" data-key="outerT" autocomplete="off">
+    </div>
+    <div id="fitWidthFields">
+      <label for="fitWidth">Existing channel's inside width</label>
+      <input type="text" inputmode="decimal" id="fitWidth" data-key="fitWidth" autocomplete="off">
+      <label for="existingR">Existing channel's inside corner radius <span class="small">(optional)</span></label>
+      <input type="text" inputmode="decimal" id="existingR" data-key="existingR" autocomplete="off">
+    </div>
+    <div id="fitFormula" class="box info" data-testid="fit-formula"></div>
+    <p id="fitNote" class="hint"></p>
+    <p class="hint">Legs you measure inside the existing part are the new part's outside (mold line) dimensions, so leg heights are set to Outside. That way thickness isn't counted twice.</p>
+  </div>
+</section>
+
+<section class="card" aria-label="Material">
+  <h2>Material</h2>
+  <span class="lbl" style="margin-top:0">Thickness T (inches)</span>
+  <div class="gauges" id="gauges">
+    <button data-val="0.025">.025</button><button data-val="0.032">.032</button><button data-val="0.040">.040</button><button data-val="0.050">.050</button><button data-val="0.071">.071</button>
+  </div>
+  <label for="T">Custom thickness</label>
+  <input type="text" inputmode="decimal" id="T" data-key="T" autocomplete="off">
+
+  <label for="alloy">Alloy</label>
+  <select id="alloy" data-key="alloy"></select>
+  <p id="minHint" class="hint" data-testid="min-hint"></p>
+
+  <div id="rGroup">
+    <label for="R">Inside bend radius R</label>
+    <input type="text" inputmode="decimal" id="R" data-key="R" autocomplete="off">
+    <p class="hint">Radius on the inside of the bend. Starts at 1/8 (0.125).</p>
+  </div>
+  <div id="rDerived" class="box info hidden" data-testid="r-derived"></div>
+</section>
+
+<section class="card" aria-label="Shape">
+  <h2>Part</h2>
+  <div id="shapeGroup">
+    <div class="seg" data-key="shape" role="group" aria-label="Shape">
+      <button data-val="single">One bend</button>
+      <button data-val="channel">U-channel (two 90° bends)</button>
+    </div>
+  </div>
+  <div id="angleGroup">
+    <label class="lbl">Bend angle</label>
+    <div class="row2">
+      <input type="text" inputmode="decimal" id="angle" data-key="angle" autocomplete="off" aria-label="Angle in degrees">
+      <div class="seg" data-key="angleMeaning" role="group" aria-label="Angle meaning">
+        <button data-val="bend">Bend</button><button data-val="included">Included</button>
+      </div>
+    </div>
+    <p class="hint" id="angleHint"></p>
+  </div>
+
+  <div id="convGroup">
+  <span class="lbl">Leg heights are measured</span>
+  <div class="seg" data-key="legConvention" role="group" aria-label="Leg convention">
+    <button data-val="outside">Outside (mold line)</button>
+    <button data-val="inside">Inside</button>
+  </div>
+  <p class="hint" id="convHint"></p>
+  </div>
+
+  <div id="singleDims">
+    <div class="row2">
+      <div><label for="leg1" id="leg1Lbl">Leg 1</label><input type="text" inputmode="decimal" id="leg1" data-key="leg1" autocomplete="off"></div>
+      <div><label for="leg2" id="leg2Lbl">Leg 2</label><input type="text" inputmode="decimal" id="leg2" data-key="leg2" autocomplete="off"></div>
+    </div>
+  </div>
+  <div id="channelDims">
+    <div class="row2">
+      <div><label for="flange1" id="f1Lbl">Flange 1 height</label><input type="text" inputmode="decimal" id="flange1" data-key="flange1" autocomplete="off"></div>
+      <div><label for="flange2" id="f2Lbl">Flange 2 height</label><input type="text" inputmode="decimal" id="flange2" data-key="flange2" autocomplete="off"></div>
+    </div>
+    <div id="webGroup"><label for="web" id="webLbl">Web width</label><input type="text" inputmode="decimal" id="web" data-key="web" autocomplete="off"></div>
+  </div>
+</section>
+
+<section class="card" aria-label="Bend allowance">
+  <h2>Bend allowance</h2>
+  <label for="method">How to figure it</label>
+  <select id="method" data-key="method">
+    <option value="ac">AC 43.13 formula (standard)</option>
+    <option value="k">K-factor</option>
+    <option value="ba">I'll type the bend allowance</option>
+  </select>
+  <div id="kGroup"><label for="K">K-factor</label><input type="text" inputmode="decimal" id="K" data-key="K" autocomplete="off">
+    <p class="hint">0.445 is the handbook's neutral-axis rule. Check it on a scrap bend.</p></div>
+  <div id="baGroup"><label for="customBA">Bend allowance per bend</label><input type="text" inputmode="decimal" id="customBA" data-key="customBA" autocomplete="off"></div>
+</section>
+
+<section class="card" aria-label="Die compensation" id="dieCard">
+  <h2>Die compensation</h2>
+  <p class="hint" style="margin-top:0">Your brake nose is a fixed radius. Shim over it with stock to get a bigger inside radius.</p>
+  <span class="lbl">Target radius is</span>
+  <div class="seg" data-key="dieTargetUi" role="group" aria-label="Target radius type">
+    <button data-val="inside">Inside</button><button data-val="outside">Outside</button>
+  </div>
+  <div class="row2">
+    <div><label for="dieTargetR">Target radius</label><input type="text" inputmode="decimal" id="dieTargetR" data-key="dieTargetR" autocomplete="off"></div>
+    <div><label for="dieR">Die (nose) radius</label><input type="text" inputmode="decimal" id="dieR" data-key="dieR" autocomplete="off"></div>
+  </div>
+  <p class="hint">Uses the thickness T from above.</p>
+  <div id="dieOut" data-testid="die-out"></div>
+</section>
+
+<section class="card" aria-label="Result" aria-live="polite" id="results"></section>
+
+<section class="card">
+  <details>
+    <summary>Where the formulas come from</summary>
+    <ul class="small">
+      <li>Bend allowance BA = (0.01743 R + 0.0078 T) x degrees. FAA Aviation Maintenance Technician Handbook, Airframe, ch. 4 (FAA-H-8083-31).</li>
+      <li>Setback = K (R + T), with K = tan(bend angle / 2); K chart in AC 43.13-1B para 4-56, Table 4-7.</li>
+      <li>Minimum bend radius hint: AC 43.13-1B Table 4-6 (90° bends in aluminum). Your drawing or the manufacturer's chart wins.</li>
+      <li>K-factor method: BA = (pi/180) x angle x (R + K T), the usual Machinery's Handbook style form.</li>
+      <li>Sight line: FAA Airframe handbook ch. 4, step 7.</li>
+    </ul>
+  </details>
+  <div class="btn small" role="button" tabindex="0" id="resetBtn" style="display:inline-flex;align-items:center">Reset to examples</div>
+</section>
+</main>
+<script src="bend.js"></script>
+<script src="app.js"></script>
+<script src="register-sw.js"></script>
+</body>
+</html>
