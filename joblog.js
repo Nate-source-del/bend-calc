@@ -112,6 +112,15 @@
     });
     return out;
   }
+  function sanitizeInputs(inputs) {
+    var out = copyInputs(inputs);
+    Object.keys(INPUT_ENUMS).forEach(function (k) {
+      if (INPUT_ENUMS[k].indexOf(out[k]) >= 0) return;
+      var fallback = B.DEFAULTS[k];
+      out[k] = (typeof fallback === "string" && INPUT_ENUMS[k].indexOf(fallback) >= 0) ? fallback : INPUT_ENUMS[k][0];
+    });
+    return out;
+  }
   function dieType(inputs) {
     inputs = inputs || {};
     if (inputs.dieTargetUi) return inputs.dieTargetUi === "inside" ? "inside" : "outside";
@@ -200,7 +209,7 @@
     if (partNo.length > 40) return { ok: false, error: "That part number is too long." };
     var photo = cleanPhoto(meta.photo, true);
     if (!photo.ok) return { ok: false, error: photo.error };
-    var stored = copyInputs(inputs);
+    var stored = sanitizeInputs(inputs);
     var r = B.compute(stored);
     if (!r.ok) return { ok: false, error: "Fix the numbers first. There's no answer to save yet." };
     return {
@@ -345,7 +354,7 @@
     if (raw.inputs && typeof raw.inputs === "object" && raw.result && typeof raw.result === "object") {
       var result = normalizeResult(raw.result);
       if (!result) return null;
-      return jobShell(raw, copyInputs(raw.inputs), result);
+      return jobShell(raw, sanitizeInputs(raw.inputs), result);
     }
     if (typeof raw.total === "string" || typeof raw.total === "number") {
       var drafted = normalizeResult({
@@ -367,7 +376,7 @@
         die: raw.die
       });
       if (!drafted) return null;
-      return jobShell(raw, copyInputs(raw), drafted);
+      return jobShell(raw, sanitizeInputs(raw), drafted);
     }
     return null;
   }
@@ -473,23 +482,62 @@
     }
     return { ok: true, jobs: jobs, skipped: skipped, truncated: list.length > 2000 };
   }
+  function contentKey(job) {
+    var norm = normalizeJob(job);
+    if (!norm) return "";
+    norm.id = "";
+    return JSON.stringify(norm);
+  }
   function mergeJobs(existing, incoming) {
     var seen = {};
+    var byId = {};
     var base = (existing || []).map(cloneJob);
-    for (var i = 0; i < base.length; i++) if (base[i].id) seen[base[i].id] = true;
-    var added = 0, reidentified = 0, skipped = 0;
+    for (var i = 0; i < base.length; i++) {
+      if (!base[i].id) continue;
+      seen[base[i].id] = true;
+      byId[base[i].id] = base[i];
+    }
+    var added = 0, reidentified = 0, skipped = 0, already = 0;
     (incoming || []).forEach(function (raw) {
       var job = normalizeJob(raw);
       if (!job) { skipped++; return; }
-      if (!job.id || seen[job.id]) {
-        if (job.id && seen[job.id]) reidentified++;
+      if (job.id && byId[job.id]) {
+        if (contentKey(byId[job.id]) === contentKey(job)) { already++; return; }
+        reidentified++;
+        job.id = freshId(seen);
+      } else if (!job.id || seen[job.id]) {
         job.id = freshId(seen);
       }
       seen[job.id] = true;
+      byId[job.id] = job;
       base.push(job);
       added++;
     });
-    return { jobs: base, added: added, skipped: skipped, reidentified: reidentified };
+    return { jobs: base, added: added, skipped: skipped, reidentified: reidentified, already: already };
+  }
+  function settleWrite(previous, next, writeResult) {
+    if (!writeResult || !writeResult.ok) {
+      var reason = (writeResult && writeResult.reason) || "unavailable";
+      return { ok: false, jobs: previous || [], status: reason, message: storageMessage(reason) };
+    }
+    return { ok: true, jobs: next || [], status: "ok", message: "" };
+  }
+  function ensureIds(jobs) {
+    var seen = {};
+    var out = [];
+    (jobs || []).forEach(function (j) {
+      if (!j || typeof j !== "object") return;
+      var copy = cloneJob(j);
+      if (!copy.id || seen[copy.id]) copy.id = freshId(seen);
+      seen[copy.id] = true;
+      out.push(copy);
+    });
+    return out;
+  }
+  function writeStoreRecords(objectStore, jobs) {
+    var prepared = ensureIds(jobs);
+    prepared.forEach(function (j) { objectStore.put(j); });
+    return prepared;
   }
 
   function storageMessage(status) {
@@ -537,7 +585,7 @@
       },
       persist: function (jobs) {
         try {
-          ls.setItem(storeKey, JSON.stringify(jobs || []));
+          ls.setItem(storeKey, JSON.stringify(ensureIds(jobs)));
           return Promise.resolve({ ok: true });
         } catch (e) {
           return Promise.resolve({ ok: false, reason: isQuota(e) ? "full" : "unavailable" });
@@ -555,7 +603,11 @@
         var db = req.result;
         if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: "id" });
       };
-      req.onsuccess = function () { resolve(req.result); };
+      req.onsuccess = function () {
+        var db = req.result;
+        db.onversionchange = function () { db.close(); };
+        resolve(db);
+      };
       req.onerror = function () { reject(req.error); };
       req.onblocked = function () { reject(new Error("blocked")); };
     });
@@ -565,14 +617,26 @@
       kind: "idb",
       load: function () {
         return new Promise(function (resolve, reject) {
-          var tx = db.transaction(DB_STORE, "readonly");
+          var tx;
+          try { tx = db.transaction(DB_STORE, "readonly"); }
+          catch (e) { reject(e); return; }
+          var settled = false;
+          function fail(err) {
+            if (settled) return;
+            settled = true;
+            reject(err || tx.error || new Error("idb"));
+          }
+          tx.onerror = function () { fail(tx.error); };
+          tx.onabort = function () { fail(tx.error); };
           var req = tx.objectStore(DB_STORE).getAll();
           req.onsuccess = function () {
+            if (settled) return;
+            settled = true;
             var jobs = [];
             (req.result || []).forEach(function (row) { var job = normalizeJob(row); if (job) jobs.push(job); });
             resolve({ jobs: jobs, warning: "" });
           };
-          req.onerror = function () { reject(req.error); };
+          req.onerror = function () { fail(req.error); };
         });
       },
       persist: function (jobs) {
@@ -581,10 +645,9 @@
           try { tx = db.transaction(DB_STORE, "readwrite"); }
           catch (e) { resolve({ ok: false, reason: "unavailable" }); return; }
           var store = tx.objectStore(DB_STORE);
+          var prepared = ensureIds(jobs);
           var clearReq = store.clear();
-          clearReq.onsuccess = function () {
-            (jobs || []).forEach(function (j) { if (j && j.id) store.put(j); });
-          };
+          clearReq.onsuccess = function () { writeStoreRecords(store, prepared); };
           tx.oncomplete = function () { resolve({ ok: true }); };
           tx.onerror = function () { resolve({ ok: false, reason: isQuota(tx.error) ? "full" : "unavailable" }); };
           tx.onabort = function () { resolve({ ok: false, reason: isQuota(tx.error) ? "full" : "unavailable" }); };
@@ -640,6 +703,9 @@
     exportJson: exportJson,
     parseImport: parseImport,
     mergeJobs: mergeJobs,
+    settleWrite: settleWrite,
+    ensureIds: ensureIds,
+    writeStoreRecords: writeStoreRecords,
     normalizeJob: normalizeJob,
     cloneJob: cloneJob,
     createMemoryStore: createMemoryStore,

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -192,18 +193,27 @@ test("save, export, and import round trip keeps the photo and re-ids duplicates"
   });
 
   const again = JL.mergeJobs(merged.jobs, parsed.jobs);
-  assert.equal(again.jobs.length, 2);
-  assert.equal(again.added, 1);
-  assert.equal(again.reidentified, 1);
-  assert.notEqual(again.jobs[0].id, again.jobs[1].id);
-  assert.equal(again.jobs[1].name, job.name);
-  assert.equal(again.jobs[1].photo, PHOTO);
-  assert.equal(again.jobs[1].result.total, "2.809");
+  assert.equal(again.jobs.length, 1);
+  assert.equal(again.added, 0);
+  assert.equal(again.already, 1);
+  assert.equal(again.reidentified, 0);
+  assert.equal(again.jobs[0].id, job.id);
+  assert.equal(again.jobs[0].photo, PHOTO);
+
+  const changed = JL.cloneJob(again.jobs[0]);
+  changed.name = "U-channel revised";
+  const revised = JL.mergeJobs(again.jobs, [changed]);
+  assert.equal(revised.jobs.length, 2);
+  assert.equal(revised.reidentified, 1);
+  assert.equal(revised.already, 0);
+  assert.notEqual(revised.jobs[0].id, revised.jobs[1].id);
+  assert.equal(revised.jobs[1].name, "U-channel revised");
 
   const dupFile = JL.parseImport(JSON.stringify({ jobs: [job, Object.assign({}, job)] }));
   const dupMerged = JL.mergeJobs([], dupFile.jobs);
-  assert.equal(dupMerged.jobs.length, 2);
-  assert.notEqual(dupMerged.jobs[0].id, dupMerged.jobs[1].id);
+  assert.equal(dupMerged.jobs.length, 1);
+  assert.equal(dupMerged.already, 1);
+  assert.equal(dupMerged.added, 1);
 });
 
 test("import accepts the draft flat job shape and skips junk", () => {
@@ -287,7 +297,6 @@ test("the phone copy lists the new files and a new cache name", () => {
   const html = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
   assert.doesNotMatch(sw, /324df6b7d4/);
   assert.match(sw, /bend-calc-/);
-  assert.match(sw, /489d74b950/);
   const block = sw.match(/var FILES = \[([\s\S]*?)\];/);
   const files = block[1].match(/"([^"]+)"/g).map((s) => s.slice(1, -1));
   assert.ok(files.includes("joblog.js"));
@@ -307,6 +316,89 @@ test("the phone copy lists the new files and a new cache name", () => {
   assert.equal(appSrc.includes("Sample:"), false);
   assert.equal(appSrc.includes("gears.bendJobLog"), false);
   assert.match(html, /manifest\.webmanifest/);
+  const hash = createHash("sha256");
+  for (const f of files) {
+    if (f === "./") continue;
+    hash.update(f);
+    hash.update(fs.readFileSync(new URL("./" + f, import.meta.url)));
+  }
+  const version = hash.digest("hex").slice(0, 10);
+  assert.match(sw, new RegExp('var VERSION = "' + version + '"'));
+});
+
+test("a failed write rolls the list back and says the phone is out of room", () => {
+  const kept = JL.capture(bracketInputs(), { name: "Bracket angle" }).job;
+  const incoming = JL.capture(uInputs(), { name: "U-channel 2024-T3" }).job;
+  const settled = JL.settleWrite([kept], [incoming, kept], { ok: false, reason: "full" });
+  assert.equal(settled.ok, false);
+  assert.equal(settled.status, "full");
+  assert.deepEqual(settled.jobs.map((j) => j.id), [kept.id]);
+  assert.match(settled.message, /out of room/);
+  assert.doesNotMatch(settled.message, /^Saved/);
+  const unavailable = JL.settleWrite([kept], [], { ok: false, reason: "unavailable" });
+  assert.equal(unavailable.jobs.length, 1);
+  assert.match(unavailable.message, /can't store/);
+});
+
+test("importing the same export twice does not duplicate jobs", () => {
+  const job = JL.capture(uInputs(), { name: "U-channel 2024-T3", partNo: "S-001", date: "2026-12-08", photo: PHOTO }).job;
+  const text = JL.exportJson([job]);
+  const first = JL.mergeJobs([], JL.parseImport(text).jobs);
+  const second = JL.mergeJobs(first.jobs, JL.parseImport(text).jobs);
+  assert.equal(first.jobs.length, 1);
+  assert.equal(second.jobs.length, 1);
+  assert.equal(second.already, 1);
+  assert.equal(second.added, 0);
+  assert.equal(second.reidentified, 0);
+  assert.equal(second.jobs[0].id, job.id);
+  assert.equal(second.jobs[0].photo, PHOTO);
+  assert.equal(second.jobs[0].result.total, "2.809");
+});
+
+test("imported mode and alloy values are checked against the calculator", () => {
+  const parsed = JL.parseImport(JSON.stringify({
+    jobs: [{
+      id: "bad1",
+      name: "Mystery metal",
+      inputs: { mode: "evil", alloy: "unobtainium", fitBy: "nope", method: "magic", T: "0.032", shape: "channel" },
+      result: { total: "2.809", BA: "0.2186", SB: "0.157", SBin: "0.125" }
+    }]
+  }));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.jobs.length, 1);
+  assert.equal(parsed.jobs[0].inputs.mode, "standalone");
+  assert.equal(parsed.jobs[0].inputs.alloy, "2024-T3");
+  assert.equal(parsed.jobs[0].inputs.fitBy, "radius");
+  assert.equal(parsed.jobs[0].inputs.method, "ac");
+  assert.equal(parsed.jobs[0].inputs.shape, "channel");
+  assert.equal(parsed.jobs[0].inputs.T, "0.032");
+  assert.ok(JL.INPUT_ENUMS.mode.includes(parsed.jobs[0].inputs.mode));
+  assert.ok(JL.INPUT_ENUMS.alloy.includes(parsed.jobs[0].inputs.alloy));
+});
+
+test("a job with no id is still written, not skipped after a clear", async () => {
+  const job = JL.capture(bracketInputs(), { name: "Bracket angle", photo: PHOTO }).job;
+  job.id = "";
+  const puts = [];
+  const prepared = JL.writeStoreRecords({ put(row) { puts.push(row); } }, [null, job]);
+  assert.equal(prepared.length, 1);
+  assert.equal(puts.length, 1);
+  assert.ok(puts[0].id);
+  assert.equal(puts[0].name, "Bracket angle");
+  assert.equal(puts[0].photo, PHOTO);
+  const data = {};
+  const ls = {
+    getItem(k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+    setItem(k, v) { data[k] = String(v); }
+  };
+  const blank = JL.capture(uInputs(), { name: "U-channel 2024-T3" }).job;
+  blank.id = "";
+  assert.deepEqual(await JL.createLocalStore(ls).persist([blank]), { ok: true });
+  const loaded = await JL.createLocalStore(ls).load();
+  assert.equal(loaded.jobs.length, 1);
+  assert.ok(loaded.jobs[0].id);
+  assert.equal(loaded.jobs[0].name, "U-channel 2024-T3");
+  assert.equal(loaded.jobs[0].result.total, "2.809");
 });
 
 test("die target follows the calculator: inside unless fit mode or the switch says otherwise", () => {

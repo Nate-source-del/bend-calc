@@ -66,12 +66,13 @@
     var confirmDelete = false;
     var pendingPhoto = "";
     var photoBusy = false;
-    var dirty = false;
     var chain = Promise.resolve();
+    var saving = false;
+    var storagePersistAsked = false;
 
     fillMaterials();
     bindStatic();
-    JL.openStore().then(function (opened) {
+    var storeReady = JL.openStore().then(function (opened) {
       store = opened.store;
       if (jobs.length) {
         var seen = {};
@@ -83,8 +84,8 @@
       status = opened.status || "ok";
       ready = true;
       paintNotice();
-      if (dirty) persist("");
       if (!$("logRoot").classList.contains("hidden") && !detailId) renderList();
+      return opened;
     }).catch(function () {
       store = JL.createMemoryStore(jobs);
       status = "unavailable";
@@ -115,28 +116,32 @@
       el.textContent = text;
       el.classList.remove("hidden");
     }
-    function persist(message) {
-      dirty = true;
-      var snapshot = jobs.map(function (j) { return JL.cloneJob(j); });
-      chain = chain.then(function () {
-        if (!store) return;
+    function askStoragePersist() {
+      if (storagePersistAsked) return;
+      storagePersistAsked = true;
+      try {
+        if (navigator.storage && typeof navigator.storage.persist === "function") navigator.storage.persist();
+      } catch (e) {}
+    }
+    function writeJobs(buildNext) {
+      var resultP = chain.then(function () { return storeReady; }).then(function () {
+        var previous = jobs.map(function (j) { return JL.cloneJob(j); });
+        var next = typeof buildNext === "function" ? buildNext(previous) : buildNext;
+        var snapshot = JL.ensureIds((next || []).map(function (j) { return JL.cloneJob(j); }));
+        if (!store) return JL.settleWrite(previous, snapshot, { ok: false, reason: "unavailable" });
         return store.persist(snapshot).then(function (res) {
-          if (!res || !res.ok) {
-            status = (res && res.reason) || "unavailable";
-            setLogMsg(JL.storageMessage(status));
-          } else {
-            status = "ok";
-            dirty = false;
-            if (message) setLogMsg(message);
-          }
-          paintNotice();
+          return JL.settleWrite(previous, snapshot, res || { ok: false, reason: "unavailable" });
         });
       }).catch(function () {
-        status = "unavailable";
+        return JL.settleWrite(jobs.map(function (j) { return JL.cloneJob(j); }), [], { ok: false, reason: "unavailable" });
+      }).then(function (settled) {
+        jobs = (settled.jobs || []).map(function (j) { return JL.cloneJob(j); });
+        status = settled.ok ? "ok" : (settled.status || "unavailable");
         paintNotice();
-        setLogMsg(JL.storageMessage(status));
+        return settled;
       });
-      return chain;
+      chain = resultP.then(function () { return null; }, function () { return null; });
+      return resultP;
     }
     function findJob(id) {
       for (var i = 0; i < jobs.length; i++) if (jobs[i].id === id) return jobs[i];
@@ -249,11 +254,22 @@
       if (act === "keep") { confirmDelete = false; renderDetail(); return; }
       if (act === "confirm-delete") {
         var name = job.name;
-        jobs = jobs.filter(function (j) { return j.id !== job.id; });
-        confirmDelete = false;
-        detailId = "";
-        persist('Deleted "' + name + '".');
-        showLogList();
+        var id = job.id;
+        writeJobs(function (current) {
+          return current.filter(function (j) { return j.id !== id; });
+        }).then(function (settled) {
+          if (!settled.ok) {
+            confirmDelete = false;
+            setLogMsg(settled.message);
+            if (findJob(id)) renderDetail();
+            else showLogList();
+            return;
+          }
+          confirmDelete = false;
+          detailId = "";
+          setLogMsg('Deleted "' + name + '".');
+          showLogList();
+        });
       }
     }
     function detailHtml(job) {
@@ -428,16 +444,28 @@
         if (res.error.indexOf("name") !== -1) $("jobName").focus();
         return;
       }
-      jobs.unshift(res.job);
-      $("jobName").value = "";
-      $("jobPartNo").value = "";
-      $("jobNotes").value = "";
-      $("jobDate").value = "";
-      hidePreview();
-      $("saveCard").classList.add("hidden");
-      setSaveMsg('Saved "' + res.job.name + '".');
-      persist('Saved "' + res.job.name + '".');
-      showLogDetail(res.job.id);
+      if (saving) return;
+      saving = true;
+      askStoragePersist();
+      var saved = res.job;
+      setSaveMsg("Saving...");
+      writeJobs(function (current) { return [saved].concat(current); }).then(function (settled) {
+        saving = false;
+        if (!settled.ok) {
+          setSaveMsg(settled.message);
+          $("saveCard").classList.remove("hidden");
+          return;
+        }
+        $("jobName").value = "";
+        $("jobPartNo").value = "";
+        $("jobNotes").value = "";
+        $("jobDate").value = "";
+        hidePreview();
+        $("saveCard").classList.add("hidden");
+        setSaveMsg('Saved "' + saved.name + '".');
+        setLogMsg('Saved "' + saved.name + '".');
+        showLogDetail(saved.id);
+      });
     }
     function onPhoto(e) {
       var file = e.target.files && e.target.files[0];
@@ -521,15 +549,25 @@
         reader.onload = function () {
           var parsed = JL.parseImport(String(reader.result || ""));
           if (!parsed.ok) { setLogMsg(parsed.error); return; }
-          var merged = JL.mergeJobs(jobs, parsed.jobs);
-          jobs = merged.jobs;
-          var msg = "Imported " + merged.added + " job" + (merged.added === 1 ? "" : "s") + ".";
-          if (merged.reidentified) msg += " " + merged.reidentified + " matched an id already saved, so " + (merged.reidentified === 1 ? "it got a new id." : "they got new ids.");
-          var skipped = (parsed.skipped || 0) + (merged.skipped || 0);
-          if (skipped) msg += " " + skipped + " row" + (skipped === 1 ? " was" : "s were") + " skipped.";
-          if (parsed.truncated) msg += " Only the first 2000 jobs were read.";
-          persist(msg);
-          if (!detailId) renderList();
+          var merged = null;
+          writeJobs(function (current) {
+            merged = JL.mergeJobs(current, parsed.jobs);
+            return merged.jobs;
+          }).then(function (settled) {
+            if (!settled.ok) {
+              setLogMsg(settled.message);
+              if (!detailId) renderList();
+              return;
+            }
+            var msg = "Imported " + merged.added + " job" + (merged.added === 1 ? "" : "s") + ".";
+            if (merged.already) msg += " " + merged.already + (merged.already === 1 ? " is already here." : " are already here.");
+            if (merged.reidentified) msg += " " + merged.reidentified + " matched an id already saved but the numbers differ, so " + (merged.reidentified === 1 ? "it got a new id." : "they got new ids.");
+            var skipped = (parsed.skipped || 0) + (merged.skipped || 0);
+            if (skipped) msg += " " + skipped + " row" + (skipped === 1 ? " was" : "s were") + " skipped.";
+            if (parsed.truncated) msg += " Only the first 2000 jobs were read.";
+            setLogMsg(msg);
+            if (!detailId) renderList();
+          });
         };
         reader.readAsText(file);
       });

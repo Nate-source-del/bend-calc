@@ -13,6 +13,14 @@
   window.addEventListener("online", paint);
   window.addEventListener("offline", paint);
   if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
+  var hadController = !!navigator.serviceWorker.controller;
+  var refreshing = false;
+  navigator.serviceWorker.addEventListener("controllerchange", function () {
+    if (!hadController) { hadController = true; return; }
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
   window.addEventListener("load", function () {
     navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(function () { failed = true; paint(); });
     navigator.serviceWorker.ready.then(function () { ready = true; paint(); });
