@@ -4,15 +4,17 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
 main{max-width:640px;margin:0 auto;padding:12px 12px 48px}
 h1{font-size:24px;margin:8px 0 2px}
+h2.pagetitle{font-size:24px;margin:8px 0 2px}
 h2{font-size:19px;margin:0 0 10px}
 h3{font-size:17px;margin:14px 0 6px}
 .sub{color:var(--muted);margin:0 0 12px;font-size:15px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
 label,.lbl{display:block;font-weight:650;margin:12px 0 4px}
 .hint{color:var(--muted);font-size:14.5px;margin:4px 0 0}
-input[type=text],select{width:100%;min-height:48px;font:inherit;font-size:19px;padding:8px 12px;border:2px solid #6b7886;border-radius:10px;background:#fff;color:var(--ink)}
+input[type=text],input[type=search],input[type=date],textarea,select{width:100%;min-height:48px;font:inherit;font-size:19px;padding:8px 12px;border:2px solid #6b7886;border-radius:10px;background:#fff;color:var(--ink)}
+textarea{resize:vertical;min-height:96px;line-height:1.4}
 input[aria-invalid=true]{border-color:var(--err-line);background:#fff7f7}
-input:focus,select:focus,button:focus-visible{outline:3px solid #ffb703;outline-offset:1px}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid #ffb703;outline-offset:1px}
 .seg{display:flex;gap:6px;flex-wrap:wrap}
 .seg button,.btn{min-height:48px;min-width:48px;font:inherit;font-weight:650;padding:8px 12px;border-radius:10px;border:2px solid #6b7886;background:#fff;color:var(--ink);cursor:pointer;flex:1 1 0;touch-action:manipulation}
 .seg button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:var(--pri-ink)}
@@ -21,6 +23,8 @@ input:focus,select:focus,button:focus-visible{outline:3px solid #ffb703;outline-
 .btn.primary{background:var(--pri);border-color:var(--pri);color:#fff}
 .btn.small{flex:0 0 auto;font-size:15px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row2 > *{min-width:0}
+input[type=date]{min-width:0;max-width:100%}
 .hidden{display:none!important}
 .big{font-size:44px;font-weight:800;line-height:1.1;letter-spacing:-.5px}
 .kvs{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:baseline}
@@ -61,3 +65,25 @@ ol.seqlist li b{display:block}
 .trouble{border-top:1px solid #6d9bd0;margin-top:8px;padding-top:8px}
 .trouble ul{margin:4px 0 0;padding-left:20px}
 .trouble li{margin:6px 0}
+.viewnav{display:flex;gap:6px;margin:8px 0 12px}
+.viewnav button{min-height:48px;min-width:48px;font:inherit;font-weight:650;padding:8px 12px;border-radius:10px;border:2px solid #6b7886;background:#fff;color:var(--ink);cursor:pointer;flex:1 1 0;touch-action:manipulation}
+.viewnav button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:var(--pri-ink)}
+.btn.block{width:100%;flex:1 1 100%;margin-top:10px}
+.btn.danger{background:var(--err-bg);border-color:var(--err-line);color:var(--err-ink)}
+.rowbtns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.rowbtns .btn{flex:1 1 140px}
+.stackbtns{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.stackbtns .btn{width:100%}
+.filepick{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.jobcard{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 10px;cursor:pointer;min-height:48px;touch-action:manipulation}
+.jobrow{display:flex;gap:12px;align-items:flex-start}
+.jobtext{min-width:0;flex:1}
+.jobname{display:block;font-weight:800;font-size:18px;overflow-wrap:anywhere}
+.jobmeta{display:block;font-size:14.5px;color:var(--muted);overflow-wrap:break-word}
+#clearFiltersBtn{width:100%;margin-top:12px}
+.jobflat{display:block;margin-top:4px;font-size:20px;font-weight:800}
+.thumb,.thumb-empty{width:72px;height:72px;border-radius:8px;flex:0 0 auto}
+.thumb{object-fit:cover;border:1px solid var(--line);background:#eef1f5}
+.thumb-empty{display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;color:var(--muted);border:1px solid var(--line);background:#eef1f5;line-height:1.2;padding:4px}
+.photoprev{display:block;width:100%;max-height:240px;object-fit:contain;border:1px solid var(--line);border-radius:10px;margin-top:8px;background:#eef1f5}
+.shopphoto{display:block;width:100%;max-height:420px;object-fit:contain;background:#eef1f5;border:1px solid var(--line);border-radius:10px;margin-top:8px}
