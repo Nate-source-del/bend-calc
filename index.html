@@ -17,9 +17,16 @@
 </head>
 <body>
 <main>
+<div class="viewnav" id="viewNav" role="group" aria-label="View">
+  <button type="button" id="tabCalc" aria-pressed="true">Calculator</button>
+  <button type="button" id="tabLog" aria-pressed="false">Job log</button>
+</div>
+<div id="storageNotice" class="box warn hidden" data-testid="storage-notice" role="status"></div>
+<div id="calcRoot">
 <h1>Bend Calculator</h1>
 <p class="sub">Sheet metal. Inches. Works offline. Starting numbers are examples. Put in your own.</p>
 <p class="small" id="swStatus" data-testid="sw-status" aria-live="polite" style="margin:-6px 0 10px"></p>
+<p class="hint hidden" id="calcMsg" role="status"></p>
 
 <section class="card" aria-label="Mode">
   <div class="seg" data-key="mode" role="group" aria-label="Mode">
@@ -145,6 +152,33 @@
 
 <section class="card" aria-label="Result" aria-live="polite" id="results"></section>
 
+<section class="card hidden" id="saveCard" aria-label="Save to job log">
+  <h2>Save to job log</h2>
+  <p class="hint" style="margin-top:0">Saves this part on this phone, with the numbers on the screen. Nothing is uploaded.</p>
+  <label for="jobName">Part name</label>
+  <input type="text" id="jobName" data-testid="job-name" autocomplete="off" maxlength="120">
+  <label for="jobPartNo">Part number <span class="small">(optional)</span></label>
+  <input type="text" id="jobPartNo" data-testid="job-part-no" autocomplete="off" maxlength="40">
+  <label for="jobDate">Date</label>
+  <input type="date" id="jobDate" data-testid="job-date">
+  <label for="jobNotes">Shop notes <span class="small">(optional)</span></label>
+  <textarea id="jobNotes" data-testid="job-notes" rows="3" maxlength="5000"></textarea>
+  <div class="rowbtns">
+    <button type="button" class="btn" id="jobCameraBtn">Take a photo</button>
+    <button type="button" class="btn" id="jobFileBtn">Choose a photo</button>
+    <button type="button" class="btn hidden" id="jobPhotoClear">Remove photo</button>
+  </div>
+  <input id="jobCamera" class="filepick" type="file" accept="image/*" capture="environment" tabindex="-1">
+  <input id="jobFile" class="filepick" type="file" accept="image/*" tabindex="-1">
+  <img id="jobPhotoPreview" class="photoprev hidden" alt="Photo preview">
+  <p class="hint">The photo stays on this phone. It's shrunk so it fits.</p>
+  <div class="stackbtns">
+    <button type="button" class="btn primary" id="confirmSaveBtn" data-testid="confirm-save-job">Save job</button>
+    <button type="button" class="btn" id="cancelSaveBtn">Cancel</button>
+  </div>
+  <p id="saveMsg" class="hint" data-testid="save-msg" role="status"></p>
+</section>
+
 <section class="card">
   <details>
     <summary>Where the formulas come from</summary>
@@ -158,8 +192,39 @@
   </details>
   <div class="btn small" role="button" tabindex="0" id="resetBtn" style="display:inline-flex;align-items:center">Reset to examples</div>
 </section>
+</div>
+
+<div id="logRoot" class="hidden">
+  <h1>Job log</h1>
+  <p class="sub">Parts saved on this phone. Newest first. Nothing is uploaded.</p>
+  <div id="jobListWrap">
+    <div class="rowbtns">
+      <button type="button" class="btn primary" id="exportJobsBtn">Export all jobs</button>
+      <button type="button" class="btn" id="importJobsBtn">Import JSON</button>
+    </div>
+    <p class="hint">Export writes one file you can copy to the Black Box drive. Import brings that file back and keeps the jobs already here.</p>
+    <input id="importFile" class="filepick" type="file" accept="application/json,.json" tabindex="-1">
+    <section class="card" aria-label="Search jobs">
+      <label for="jobSearch">Search</label>
+      <input type="search" id="jobSearch" data-testid="job-search" placeholder="Name, number, material, notes" autocomplete="off">
+      <label for="jobMaterial">Material</label>
+      <select id="jobMaterial" data-testid="job-material"></select>
+      <div class="row2">
+        <div><label for="jobFrom">From date</label><input type="date" id="jobFrom" data-testid="job-from"></div>
+        <div><label for="jobTo">To date</label><input type="date" id="jobTo" data-testid="job-to"></div>
+      </div>
+      <button type="button" class="btn" id="clearFiltersBtn">Clear filters</button>
+    </section>
+    <p id="jobCount" class="small" aria-live="polite"></p>
+    <div id="jobList" data-testid="job-list"></div>
+  </div>
+  <div id="jobDetail" class="hidden" data-testid="shop-card"></div>
+  <p id="logMsg" class="hint" role="status"></p>
+</div>
 </main>
 <script src="bend.js"></script>
+<script src="joblog.js"></script>
+<script src="joblog-ui.js"></script>
 <script src="app.js"></script>
 <script src="register-sw.js"></script>
 </body>

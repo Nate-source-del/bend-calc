@@ -7,7 +7,8 @@
   Object.keys(D).forEach(function (k) { S[k] = D[k]; });
   S.flip1 = false; S.flip2 = false; S.dieTargetUi = "";
   // Restore the last inputs. Anything odd in storage (bad JSON, wrong type, unknown choice) is ignored field by field.
-  var ENUMS = {
+  var skipNoteClear = false;
+  var ENUMS = (window.BendJobLog && window.BendJobLog.INPUT_ENUMS) ? window.BendJobLog.INPUT_ENUMS : {
     mode: ["standalone", "fit"], fitBy: ["radius", "width"], shape: ["single", "channel"], angleMeaning: ["bend", "included"],
     legConvention: ["outside", "inside"], method: ["ac", "k", "ba"], dieTargetUi: ["", "inside", "outside"],
     alloy: B.ALLOYS.map(function (x) { return x.id; })
@@ -261,6 +262,8 @@
     var h2 = "<h2>Result</h2>";
     h2 += '<p class="note" data-testid="r-note">Leg heights treated as ' + (r.convention === "inside" ? "inside" : "outside") + " measurements.</p>";
     h2 += '<div class="small">Flat cut length</div><div class="big" data-testid="r-total">' + f3(r.total) + '"</div>';
+    h2 += '<button type="button" class="btn primary block" id="openSaveBtn" data-testid="save-to-job-log">Save to job log</button>';
+    h2 += '<p class="hint">Saves this part on this phone. Nothing is uploaded.</p>';
     h2 += '<div class="kvs" style="margin-top:10px"><span>Bend allowance BA (each bend)</span><span class="v" data-testid="r-ba">' + f4(r.BA) + "</span>" +
       "<span>Setback SB (mold line)</span><span class=\"v\" data-testid=\"r-sb\">" + f3(r.SB) + "</span>" +
       "<span>Inside setback</span><span class=\"v\" data-testid=\"r-sbin\">" + f3(r.SBin) + "</span>" +
@@ -293,9 +296,15 @@
     el.querySelectorAll("[data-flip]").forEach(function (b) {
       b.onclick = function () { var k = "flip" + b.getAttribute("data-flip"); S[k] = !S[k]; save(); update(); };
     });
+    var saveBtn = $("openSaveBtn");
+    if (saveBtn) saveBtn.onclick = function () { if (window.BendJobLogUI && window.BendJobLogUI.openSave) window.BendJobLogUI.openSave(); };
   }
 
   function update() {
+    if (!skipNoteClear) {
+      var note = $("calcMsg");
+      if (note) { note.textContent = ""; note.classList.add("hidden"); }
+    }
     if (S.mode === "fit") S.legConvention = "outside";
     visibility(); paintSegs(); fitFormula(); minHint();
     if (S.mode === "fit" && S.fitBy === "radius") {
@@ -338,5 +347,28 @@
   $("resetBtn").addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); reset(); } });
 
   window.__bendState = S;
+  if (window.BendJobLog && window.BendJobLogUI) {
+    try {
+      window.BendJobLogUI.mount({
+        getInputs: function () {
+          var o = {};
+          window.BendJobLog.INPUT_KEYS.forEach(function (k) { o[k] = S[k]; });
+          return o;
+        },
+        resultReady: function () { return !!(last && last.ok); },
+        applyInputs: function (inputs) {
+          skipNoteClear = true;
+          var next = window.BendJobLog.applyOver(D, inputs, ENUMS);
+          Object.keys(next).forEach(function (k) { S[k] = next[k]; });
+          save();
+          syncInputs();
+          update();
+          skipNoteClear = false;
+        }
+      });
+    } catch (err) {
+      window.__jobLogMountError = String(err && err.stack || err);
+    }
+  }
   syncInputs(); update();
 })();
